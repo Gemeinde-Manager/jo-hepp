@@ -290,6 +290,7 @@ tr:hover td { background: #F8FAFF; }
 .so-c:hover{filter:brightness(.96)}
 
 .ab-acc{margin-bottom:12px}
+.ab-naht{font-size:11px;color:var(--text2);padding:4px 0 4px 62px;font-style:italic}.ab-ueber{color:#B03A2E;font-style:normal;font-weight:600}
 .ab-sum{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ab-sum::-webkit-details-marker{display:none}
 .ab-arrow{display:inline-block;transition:transform .15s;color:var(--text2)}
@@ -1454,7 +1455,7 @@ async function renderDashboard() {
     sb('aufgaben','GET',null,`?gemeinde=eq.${g}&status=neq.Erledigt&order=faellig.asc`),
     sb('predigten','GET',null,`?gemeinde=eq.${g}&select=id`),
     sb('gruppen','GET',null,`?gemeinde=eq.${g}&select=id`),
-    sb('ablauf','GET',null,`?gemeinde=eq.${g}&order=datum.asc,zeit.asc&limit=8`),
+    sb('ablauf','GET',null,`?gemeinde=eq.${g}&datum=gte.${isoDate(new Date())}&order=datum.asc,zeit.asc&limit=200`),
     sbx('dienste',`?gemeinde=eq.${g}&datum=gte.${isoDate(new Date())}&order=datum.asc,dienst.asc&limit=40`),
     sbxAbw(g,`&bis=gte.${isoDate(new Date())}&von=lte.${isoDate(new Date(Date.now()+7*86400000))}&order=von.asc`)
   ]);
@@ -1462,16 +1463,22 @@ async function renderDashboard() {
   const alleM = isAdmin() ? (await sb('mitglieder','GET',null,`?gemeinde=eq.${g}&select=id`)||[]).length : mitg.length;
   const ohneD = Math.max(0, alleM-mitg.length);
   const geb = isSuperAdmin() ? (await sb('mitglieder','GET',null,`?gemeinde=eq.${g}`)||mitg) : mitg;
-  const today = new Date().toISOString().split('T')[0];
-  const naechste = (abl||[]).filter(x=>x.datum>=today).slice(0,6);
+  // Alle Punkte des nächsten Termins, für den ein Ablauf eingetragen ist
+  const abTag = (abl||[]).length ? abl[0].datum : null;
+  const naechste = abReihe((abl||[]).filter(x=>x.datum===abTag)).map(x=>x.i);
+  let abLbl = '';
+  if (abTag) {
+    const d=parseIso(abTag), n=Math.round((d-parseIso(isoDate(new Date())))/86400000);
+    abLbl = `<div style="padding:10px 16px 0;font-size:13px;font-weight:600;color:var(--text2)">📅 ${DP_TAGE[d.getDay()]}, ${dpPad(d.getDate())}.${dpPad(d.getMonth()+1)}.${d.getFullYear()}${n===0?' · heute':n===1?' · morgen':''}</div>`;
+  }
   let html = '<div id="chat-hinweise"></div>' + anfrageBannerHtml(dnr.ok?dnr.data:[]) + bdayBannerHtml(geb) + (isAdmin()&&ohneD?`<div class="card" style="padding:12px 14px;margin-bottom:12px;border-left:4px solid #B03A2E;cursor:pointer" onclick="state.dsgvoFilter='fehlt';showPage('mitglieder')">🔏 Bei <strong>${ohneD}</strong> ${ohneD===1?'Person':'Personen'} fehlt die DSGVO-Einwilligung. Ihre Daten sind ausgeblendet. <u>Ansehen</u></div>`:'') + `<div class="stats-grid">
     <div class="stat-card"><div style="font-size:20px;margin-bottom:6px">👥</div><div class="stat-num">${alleM}</div><div class="stat-label">Mitglieder</div></div>
     <div class="stat-card"><div style="font-size:20px;margin-bottom:6px">🤝</div><div class="stat-num">${(grp||[]).length}</div><div class="stat-label">Gruppen</div></div>
     <div class="stat-card"><div style="font-size:20px;margin-bottom:6px">✅</div><div class="stat-num">${(auf||[]).length}</div><div class="stat-label">Offene Aufgaben</div></div>
     <div class="stat-card"><div style="font-size:20px;margin-bottom:6px">📖</div><div class="stat-num">${(pred||[]).length}</div><div class="stat-label">Predigten</div></div>
   </div><div class="dash2">
-    <div class="card"><div class="card-header">📋 Nächster Gottesdienst</div><div class="ablauf-timeline">`;
-  if (naechste.length) naechste.forEach(i=>{html+=`<div class="ablauf-item"><div class="ablauf-time">${i.zeit}</div><div class="ablauf-dot"></div><div class="ablauf-content"><strong>${i.punkt}</strong><div class="ablauf-meta">${i.person}</div></div><div class="ablauf-dauer">${i.dauer} Min</div></div>`;});
+    <div class="card"><div class="card-header">📋 Nächster Gottesdienst</div>${abLbl}<div class="ablauf-timeline">`;
+  if (naechste.length) naechste.forEach(i=>{html+=`<div class="ablauf-item"><div class="ablauf-time">${String(i.zeit||'').slice(0,5)}</div><div class="ablauf-dot"></div><div class="ablauf-content"><strong>${i.punkt}</strong><div class="ablauf-meta">${i.person||''}</div></div><div class="ablauf-dauer">${i.dauer} Min</div></div>`;});
   else html+=`<div class="empty-state"><p>Kein Ablaufplan</p></div>`;
   html+=`</div></div><div class="card"><div class="card-header">✅ Offene Aufgaben</div><table><tbody>`;
   (auf||[]).slice(0,5).forEach(t=>{html+=`<tr><td>${t.aufgabe}</td><td><span class="prio-${(t.prio||'mittel').toLowerCase()}">${t.prio}</span></td><td style="font-size:11px;color:var(--text2)">${t.faellig||''}</td></tr>`;});
@@ -1758,15 +1765,18 @@ async function renderAblauf() {
   const dates=[...new Set(list.map(x=>x.datum))].sort();
   const kommend=dates.filter(d=>d>=today),vorbei=dates.filter(d=>d<today).reverse();
   const card=(datum,offen)=>{
-    const items=list.filter(x=>x.datum===datum);
-    const total=items.reduce((s,i)=>s+(parseInt(i.dauer)||0),0);
+    const reihe=abReihe(list.filter(x=>x.datum===datum)),items=reihe.map(x=>x.i);
+    const total=reihe.reduce((s,x)=>s+x.d,0),von=abUhr(reihe[0].s),bis=abUhr(abEnde(reihe));
+    let ende=null,stolper=false;
+    const naht=k=>{const x=reihe[k],l=ende==null?0:x.s-ende;ende=Math.max(ende==null?0:ende,x.s+x.d);if(!l||!isAdmin())return '';stolper=true;
+      return `<div class="ab-naht${l<0?' ab-ueber':''}">${l>0?`${l} Min frei`:`⚠️ überschneidet sich um ${-l} Min`}</div>`;};
     const dt=parseIso(datum),lbl=`${DP_TAGE[dt.getDay()]}, ${dpPad(dt.getDate())}.${dpPad(dt.getMonth()+1)}.${dt.getFullYear()}`;
-    let h=`<details class="ab-acc card" ${offen?'open':''}><summary class="card-header ab-sum"><span class="ab-arrow">▸</span> 📅 ${lbl}${datum===today?' · <strong>heute</strong>':''} · <span style="font-weight:400;font-size:12px">${items.length} Punkte · ${total} Min</span>${darfDrucken()?`<button class="btn btn-sm btn-outline" style="margin-left:auto" onclick="event.preventDefault();event.stopPropagation();exportAblauf('${datum}')">📤 Export</button>`:''}</summary><div class="ablauf-timeline">`;
-    items.forEach(i=>{
-      h+=`<div class="ablauf-item"><div class="ablauf-time">${i.zeit}</div><div class="ablauf-dot"></div><div class="ablauf-content"><strong>${i.punkt}</strong><div class="ablauf-meta">${i.person}${i.notizen?' · '+i.notizen:''}</div></div><div class="ablauf-dauer">${i.dauer} Min</div>
+    let h=`<details class="ab-acc card" ${offen?'open':''}><summary class="card-header ab-sum"><span class="ab-arrow">▸</span> 📅 ${lbl}${datum===today?' · <strong>heute</strong>':''} · <span style="font-weight:400;font-size:12px">${items.length} ${items.length===1?'Punkt':'Punkte'} · ${total} Min · ${von}–${bis}</span>${darfDrucken()?`<button class="btn btn-sm btn-outline" style="margin-left:auto" onclick="event.preventDefault();event.stopPropagation();exportAblauf('${datum}')">📤 Export</button>`:''}</summary><div class="ablauf-timeline">`;
+    items.forEach((i,k)=>{
+      h+=naht(k)+`<div class="ablauf-item"><div class="ablauf-time">${String(i.zeit||'').slice(0,5)}</div><div class="ablauf-dot"></div><div class="ablauf-content"><strong>${i.punkt}</strong><div class="ablauf-meta">${i.person||''}${i.notizen?' · '+i.notizen:''}</div></div><div class="ablauf-dauer">${i.dauer} Min</div>
       ${isAdmin()?`<div style="margin-left:8px;display:flex;gap:4px"><button class="btn btn-sm btn-outline" onclick="openAblaufModal(${i.id})">✏️</button><button class="btn btn-sm btn-danger" onclick="deleteAblauf(${i.id})">🗑</button></div>`:''}</div>`;
     });
-    return h+`</div>${isAdmin()?`<div style="padding:10px 14px"><button class="btn btn-primary btn-sm" onclick="openAblaufModal(null,'${datum}')">+ Punkt zu diesem Termin</button></div>`:''}</details>`;
+    return h+`</div>${isAdmin()?`<div style="padding:10px 14px"><button class="btn btn-primary btn-sm" onclick="openAblaufModal(null,'${datum}')">+ Punkt zu diesem Termin</button>${stolper?` <button class="btn btn-outline btn-sm" onclick="abNeuRechnen('${datum}')">🕐 Zeiten neu berechnen</button>`:''}</div>`:''}</details>`;
   };
   let html=`<div class="section-header"><h2>Gottesdienst-Ablaufplan</h2>${isAdmin()?`<button class="btn btn-primary" onclick="openAblaufModal(null,'${kommend[0]||''}')">+ Punkt hinzufügen</button>`:''}</div>`;
   if(!dates.length)html+=`<div class="empty-state"><div class="empty-icon">📋</div><p>Noch kein Ablauf</p></div>`;
@@ -1777,49 +1787,145 @@ async function renderAblauf() {
   }
   document.getElementById('content').innerHTML=html;
 }
+// Uhrzeiten im Ablaufplan: Ein Punkt beginnt, wenn der vorige endet. Ändert, löscht oder ergänzt man etwas,
+// rücken alle anschließenden Punkte mit. Eine bewusste Lücke bleibt stehen (z. B. Probe um 15:30, Beginn um 16:00).
+function abMin(z){const m=String(z||'').match(/^(\d{1,2}):(\d{2})/);return m?(+m[1])*60+(+m[2]):null;}
+function abUhr(n){n=((n%1440)+1440)%1440;return `${dpPad(Math.floor(n/60))}:${dpPad(n%60)}`;}
+function abDauer(v){const n=Math.round(parseFloat(String(v==null?'':v).replace(',','.')));return n>0?n:0;}
+function abReihe(items){
+  const r=(items||[]).map(i=>({i,s:abMin(i.zeit),d:abDauer(i.dauer)})).map(x=>({...x,s:x.s==null?0:x.s}));
+  if(r.some(x=>x.s>=1080))r.forEach(x=>{if(x.s<240)x.s+=1440;}); // Silvester: nach Mitternacht gehört ans Ende
+  return r.sort(abVor);
+}
+function abVor(a,b){return a.s-b.s||(a.d?1:0)-(b.d?1:0)||(a.i.id||0)-(b.i.id||0);}
+function abEnde(r){return r.reduce((m,x)=>Math.max(m,x.s+x.d),-1);}
+// Ab Stelle k um delta Minuten nachrücken; endeAlt = Ende davor, so wie es vorher war
+function abRuecken(r,k,delta,endeAlt){
+  for(let n=k;n<r.length&&delta;n++){
+    const x=r[n],luecke=x.s-endeAlt,alt=x.s+x.d;
+    if(luecke>0)delta=delta>0?Math.max(0,delta-luecke):0;
+    endeAlt=Math.max(endeAlt,alt);
+    x.s+=delta;
+  }
+}
+function abOhne(r,id){
+  const k=r.findIndex(x=>x.i.id===id);if(k<0)return null;
+  const x=r[k],vor=Math.max(abEnde(r.slice(0,k)),x.s),mit=Math.max(vor,x.s+x.d);
+  r.splice(k,1);abRuecken(r,k,vor-mit,mit);
+  return x;
+}
+function abMit(r,neu){
+  // Beginnt der neue Punkt mitten in einem anderen, kommt er direkt danach
+  const in_=r.find(x=>x.s<neu.s&&neu.s<x.s+x.d);if(in_)neu.s=in_.s+in_.d;
+  let k=r.findIndex(x=>x.s>=neu.s);if(k<0)k=r.length;
+  const vor=Math.max(abEnde(r.slice(0,k)),neu.s);
+  abRuecken(r,k,Math.max(0,neu.s+neu.d-vor),vor);
+  r.splice(k,0,neu);
+}
+function abGeaendert(r,id,zeit,d){
+  const k=r.findIndex(x=>x.i.id===id),x=r[k];
+  let s=abMin(zeit);if(s==null)s=x.s;
+  if(x.s>=1440&&s<240)s+=1440;
+  const vorher=abEnde(r.slice(0,k)),nach=r[k+1];
+  if(k&&s!==x.s&&(s<=r[k-1].s||(nach&&s>=nach.s+nach.d&&nach.d))){ // an eine andere Stelle verschoben (der erste Punkt verschiebt stattdessen den Beginn)
+    abOhne(r,id);x.s=s;x.d=d;abMit(r,x);return;
+  }
+  if(s!==x.s&&s<vorher)s=vorher;
+  const alt=Math.max(vorher,x.s+x.d),neu=Math.max(vorher,s+d);
+  x.s=s;x.d=d;abRuecken(r,k+1,neu-alt,alt);
+}
+function abNahtlos(r){let t=r.length?r[0].s:0;r.forEach(x=>{x.s=t;t+=x.d;});}
+async function abHolen(datum){return datum?await sb('ablauf','GET',null,`?gemeinde=eq.${state.gemeinde}&datum=eq.${datum}&order=zeit.asc,id.asc`):[];}
+// Speichert nur die Punkte, deren Uhrzeit sich geändert hat
+async function abSichern(r,ausser){
+  let n=0;
+  for(const x of r){
+    if(x.i.id===ausser||!x.i.id||abUhr(x.s)===String(x.i.zeit||'').slice(0,5))continue;
+    if(await sb('ablauf','PATCH',{zeit:abUhr(x.s)},`?id=eq.${x.i.id}`)===null)return -1;
+    n++;
+  }
+  return n;
+}
+function abMeldung(text,n){toast(n<0?'⚠️ Nicht alle Uhrzeiten konnten angepasst werden – bitte Ablauf prüfen':n?`${text} ✓ · ${n} ${n===1?'Uhrzeit':'Uhrzeiten'} angepasst`:`${text} ✓`);}
+async function abNeuRechnen(datum){
+  const list=await abHolen(datum);if(!list||!list.length)return;
+  const r=abReihe(list);
+  if(!confirm(`Alle Punkte schließen dann ab ${abUhr(r[0].s)} Uhr nahtlos aneinander an. Lücken und Überschneidungen verschwinden. Weitermachen?`))return;
+  abNahtlos(r);abMeldung('Neu gerechnet',await abSichern(r));renderAblauf();
+}
 function ablaufNextZeit(datum){
-  const items=(state.ablaufList||[]).filter(x=>x.datum===datum);
-  if(!items.length)return '10:00';
-  let max=0;
-  items.forEach(i=>{const m=String(i.zeit||'').match(/^(\d{1,2}):(\d{2})/);if(!m)return;const t=(+m[1])*60+(+m[2])+(parseInt(i.dauer)||0);if(t>max)max=t;});
-  const h=Math.floor(max/60)%24,mi=max%60;return `${dpPad(h)}:${dpPad(mi)}`;
+  const r=abReihe((state.ablaufList||[]).filter(x=>x.datum===datum));
+  return r.length?abUhr(abEnde(r)):'10:00';
+}
+// Auswahl „Stelle im Ablauf“ beim neuen Punkt
+function abStelleFuellen(){
+  const sel=document.getElementById('ab-stelle');if(!sel)return;
+  const datum=val('ab-datum'),r=abReihe((state.ablaufList||[]).filter(x=>x.datum===datum));
+  sel.innerHTML=(r.length?`<option value="${abUhr(abEnde(r))}">Am Ende</option><option value="${abUhr(r[0].s)}">Ganz am Anfang</option>`+r.slice(0,-1).map(x=>`<option value="${abUhr(x.s+x.d)}">Nach ${abUhr(x.s)} ${dpEsc(x.i.punkt)}</option>`).join(''):'<option value="10:00">Erster Punkt</option>')+'<option value="">Eigene Uhrzeit</option>';
+  document.getElementById('ab-zeit').value=ablaufNextZeit(datum);
 }
 async function openAblaufModal(id=null,datum=null) {
-  let v={datum:datum||new Date().toISOString().split('T')[0],zeit:datum?ablaufNextZeit(datum):'10:00',punkt:'',person:'',dauer:'5',notizen:''};
-  if(id){const r=await sb('ablauf','GET',null,`?id=eq.${id}`);if(r&&r[0])v=r[0];}
+  if(!id&&!state.ablaufList)state.ablaufList=[];
+  let v={datum:datum||isoDate(new Date()),zeit:ablaufNextZeit(datum||isoDate(new Date())),punkt:'',person:'',dauer:'5',notizen:''};
+  if(id){const r=await sb('ablauf','GET',null,`?id=eq.${id}`);if(r&&r[0])v=r[0];else return;}
   const dt=v.datum?parseIso(v.datum):null,lbl=dt?`${DP_TAGE[dt.getDay()]}, ${dpPad(dt.getDate())}.${dpPad(dt.getMonth()+1)}.${dt.getFullYear()}`:'';
   showModal(`<h3>${id?'Punkt bearbeiten':'Neuer Ablauf-Punkt'}${(!id&&datum)?` <span style="font-weight:400;font-size:13px;color:var(--text2)">· ${lbl}</span>`:''}</h3>
-    <div class="form-row"><label>Datum</label><input id="ab-datum" type="date" value="${v.datum||''}"></div>
-    <div class="form-row"><label>Uhrzeit</label><input id="ab-zeit" type="time" value="${v.zeit||''}"></div>
-    <div class="form-row"><label>Programmpunkt</label><input id="ab-punkt" value="${v.punkt||''}"></div>
-    <div class="form-row"><label>Person / Team</label><input id="ab-person" value="${v.person||''}"></div>
-    <div class="form-row"><label>Dauer (Minuten)</label><input id="ab-dauer" type="number" value="${v.dauer||5}"></div>
-    <div class="form-row"><label>Notizen</label><textarea id="ab-notizen">${v.notizen||''}</textarea></div>
+    <div class="form-row"><label>Datum</label><input id="ab-datum" type="date" value="${v.datum||''}" onchange="abStelleFuellen()"></div>
+    ${id?'':`<div class="form-row"><label>Stelle im Ablauf</label><select id="ab-stelle" onchange="if(this.value)document.getElementById('ab-zeit').value=this.value"></select></div>`}
+    <div class="form-row"><label>Uhrzeit (Beginn)</label><input id="ab-zeit" type="time" value="${String(v.zeit||'').slice(0,5)}" oninput="const s=document.getElementById('ab-stelle');if(s)s.value=''"></div>
+    <div class="form-row"><label>Programmpunkt</label><input id="ab-punkt" value="${dpEsc(v.punkt)}"></div>
+    <div class="form-row"><label>Person / Team</label><input id="ab-person" value="${dpEsc(v.person)}"></div>
+    <div class="form-row"><label>Dauer (Minuten)</label><input id="ab-dauer" type="number" min="0" step="1" inputmode="numeric" value="${abDauer(v.dauer)}"></div>
+    <div style="font-size:12px;color:var(--text2);margin:-4px 0 10px">Die folgenden Punkte rücken von selbst nach.</div>
+    <div class="form-row"><label>Notizen</label><textarea id="ab-notizen">${dpEsc(v.notizen)}</textarea></div>
     <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">${id?'Abbrechen':'Fertig'}</button>${id?`<button class="btn btn-primary" onclick="saveAblauf(${id},'fertig')">Speichern</button>`:`<button class="btn btn-outline" onclick="saveAblauf(null,'fertig')">Speichern &amp; fertig</button><button class="btn btn-primary" onclick="saveAblauf(null,'weiter')">Speichern &amp; nächster Punkt</button>`}</div>`);
+  if(!id)abStelleFuellen();
   setTimeout(()=>{const el=document.getElementById('ab-punkt');if(el)el.focus();},60);
 }
+let _abLaeuft=false;
 async function saveAblauf(id,mode) {
-  const obj={gemeinde:state.gemeinde,datum:val('ab-datum'),zeit:val('ab-zeit'),punkt:val('ab-punkt'),person:val('ab-person'),dauer:val('ab-dauer'),notizen:val('ab-notizen')};
+  if(_abLaeuft)return;
+  const obj={gemeinde:state.gemeinde,datum:val('ab-datum'),zeit:val('ab-zeit'),punkt:val('ab-punkt'),person:val('ab-person'),dauer:abDauer(val('ab-dauer')),notizen:val('ab-notizen')};
   if(!obj.datum||!obj.punkt.trim()){toast('Bitte Datum und Programmpunkt eintragen');return;}
-  let res=id?await sb('ablauf','PATCH',obj,`?id=eq.${id}`):await sb('ablauf','POST',obj);
-  if(res===null)return;
-  if(!id&&mode==='weiter'){
-    toast('Gespeichert ✓');
-    await renderAblauf();
-    openAblaufModal(null,obj.datum);
-  } else {closeModal();toast('Gespeichert ✓');renderAblauf();}
+  if(abMin(obj.zeit)==null){toast('Bitte eine Uhrzeit eintragen');return;}
+  _abLaeuft=true;
+  try{
+    // Immer mit dem aktuellen Stand rechnen, falls jemand anders gerade etwas geändert hat
+    const tag=await abHolen(obj.datum);if(!tag)return;
+    const r=abReihe(tag);let altTag=null;
+    if(id&&r.some(x=>x.i.id===id))abGeaendert(r,id,obj.zeit,obj.dauer);
+    else{
+      if(id){
+        const w=await sb('ablauf','GET',null,`?id=eq.${id}`);if(!w||!w[0]){toast('⚠️ Diesen Punkt gibt es nicht mehr');return;}
+        const at=await abHolen(w[0].datum);if(!at)return;altTag=abReihe(at);abOhne(altTag,id);
+      }
+      let s=abMin(obj.zeit);if(s<240&&r.some(x=>x.s>=1080))s+=1440;
+      abMit(r,{i:{id:id||0},s,d:obj.dauer});
+    }
+    obj.zeit=abUhr(r.find(x=>x.i.id===(id||0)).s);
+    const res=id?await sb('ablauf','PATCH',obj,`?id=eq.${id}`):await sb('ablauf','POST',obj);
+    if(res===null)return;
+    let n=await abSichern(r,id||0);
+    if(altTag&&n>=0){const m=await abSichern(altTag,id);n=m<0?-1:n+m;}
+    abMeldung('Gespeichert',n);
+    if(!id&&mode==='weiter'){await renderAblauf();openAblaufModal(null,obj.datum);}
+    else{closeModal();renderAblauf();}
+  }finally{_abLaeuft=false;}
 }
 
 async function deleteAblauf(id) {
-  if(!confirm('Punkt löschen?'))return;
-  await sb('ablauf','DELETE',null,`?id=eq.${id}`);
-  toast('Gelöscht');renderAblauf();
+  const w=(state.ablaufList||[]).find(x=>x.id===id);
+  if(!confirm(`${w?`„${w.punkt}“`:'Punkt'} löschen? Die folgenden Punkte rücken vor.`))return;
+  const tag=w?await abHolen(w.datum):[];if(!tag)return;
+  const r=abReihe(tag);abOhne(r,id);
+  if(await sb('ablauf','DELETE',null,`?id=eq.${id}`)===null)return;
+  abMeldung('Gelöscht',await abSichern(r));renderAblauf();
 }
 async function exportAblauf(datum) {
   if(!darfDrucken()){toast('🔒 Herunterladen dürfen nur Administratoren');return;}
   const items=await sb('ablauf','GET',null,`?gemeinde=eq.${state.gemeinde}&datum=eq.${datum}&order=zeit.asc`);
   let txt=`Gottesdienst-Ablauf – ${datum}\nGemeinde: ${state.gemeinde==='erkelenz'?'EFGG Erkelenz':'Treffpunkt HOPE Laboe'}\n${'─'.repeat(50)}\n`;
-  (items||[]).forEach(i=>{txt+=`${i.zeit}  ${i.punkt.padEnd(30)} ${i.person}  (${i.dauer} Min)\n`;});
+  abReihe(items).map(x=>x.i).forEach(i=>{txt+=`${String(i.zeit||'').slice(0,5)}  ${(i.punkt||'').padEnd(30)} ${i.person||''}  (${i.dauer} Min)\n`;});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
   a.download=`Ablaufplan-${datum}.txt`;a.click();
