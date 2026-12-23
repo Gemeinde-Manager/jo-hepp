@@ -290,6 +290,7 @@ tr:hover td { background: #F8FAFF; }
 .so-c:hover{filter:brightness(.96)}
 
 .ab-acc{margin-bottom:12px}
+.unterlage{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin-bottom:10px}.unterlage .btn{text-decoration:none}
 .ab-naht{font-size:11px;color:var(--text2);padding:4px 0 4px 62px;font-style:italic}.ab-ueber{color:#B03A2E;font-style:normal;font-weight:600}
 .ab-sum{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ab-sum::-webkit-details-marker{display:none}
@@ -410,6 +411,7 @@ body:not(.darf-drucken) input, body:not(.darf-drucken) textarea { -webkit-user-s
     <div class="nav-item" onclick="showPage('mitglieder')"><span class="icon">👥</span> Mitglieder <span class="badge" id="badge-mitglieder">–</span></div>
     <div class="nav-item" onclick="showPage('gruppen')"><span class="icon">🤝</span> Gruppen</div>
     <div class="nav-item" onclick="showPage('aufgaben')"><span class="icon">✅</span> Aufgaben <span class="badge" id="badge-aufgaben">–</span></div>
+    <div class="nav-item" id="nav-unterlagen" onclick="showPage('unterlagen')"><span class="icon">📂</span> Handbuch &amp; Formulare</div>
     <div class="nav-section">Gottesdienst</div>
     <div class="nav-item" onclick="showPage('ablauf')"><span class="icon">📋</span> Ablaufplan</div>
     <div class="nav-item" onclick="showPage('dienste')"><span class="icon">📅</span> Dienstplan</div>
@@ -518,7 +520,7 @@ function scheduleSearch(page, input) {
 }
 
 let state = { gemeinde: 'erkelenz', page: 'dashboard', chatChannel: '#allgemein', mitgSort: { field: 'name', dir: 'asc' } };
-const pageTitles = { dashboard:'Dashboard', dienste:'Dienstplan', sonntage:'Sonntags-Übersicht', urlaub:'Abwesenheit / Urlaub – wer ist wann da?', mitglieder:'Mitglieder', gruppen:'Gruppen', aufgaben:'Aufgaben', ablauf:'Ablaufplan', predigten:'Predigt-Archiv', nachrichten:'Nachrichten Chatroom', kassenbuch:'Kassenbuch / Buchhaltung', probenplan:'Probenplan', geburtstage:'Geburtstage 🎂', benutzer:'Benutzer verwalten', besucher:'Gottesdienstbesucher 📊', gemeinderat:'Gemeinderat 🔒' };
+const pageTitles = { dashboard:'Dashboard', dienste:'Dienstplan', sonntage:'Sonntags-Übersicht', urlaub:'Abwesenheit / Urlaub – wer ist wann da?', mitglieder:'Mitglieder', gruppen:'Gruppen', aufgaben:'Aufgaben', ablauf:'Ablaufplan', predigten:'Predigt-Archiv', nachrichten:'Nachrichten Chatroom', kassenbuch:'Kassenbuch / Buchhaltung', probenplan:'Probenplan', unterlagen:'Handbuch & Formulare', geburtstage:'Geburtstage 🎂', benutzer:'Benutzer verwalten', besucher:'Gottesdienstbesucher 📊', gemeinderat:'Gemeinderat 🔒' };
 
 function switchGemeinde(g) {
   state.gemeinde = g;
@@ -540,7 +542,7 @@ function showPage(page) {
   document.getElementById('page-title').textContent = pageTitles[page]||page;
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active',(el.getAttribute('onclick')||'').includes(`'${page}'`)));
   document.getElementById('content').innerHTML = '<div class="loading">⏳ Lade Daten...</div>';
-  const renders = { dashboard:renderDashboard, dienste:renderDienste, sonntage:renderSonntage, urlaub:renderUrlaub, mitglieder:renderMitglieder, gruppen:renderGruppen, aufgaben:renderAufgaben, ablauf:renderAblauf, predigten:renderPredigten, nachrichten:renderNachrichten, kassenbuch:renderKassenbuch, probenplan:renderProbenplan, geburtstage:renderGeburtstage, benutzer:renderBenutzer, besucher:renderBesucher, gemeinderat:renderGemeinderat };
+  const renders = { dashboard:renderDashboard, dienste:renderDienste, sonntage:renderSonntage, urlaub:renderUrlaub, mitglieder:renderMitglieder, gruppen:renderGruppen, aufgaben:renderAufgaben, ablauf:renderAblauf, predigten:renderPredigten, nachrichten:renderNachrichten, kassenbuch:renderKassenbuch, probenplan:renderProbenplan, unterlagen:renderUnterlagen, geburtstage:renderGeburtstage, benutzer:renderBenutzer, besucher:renderBesucher, gemeinderat:renderGemeinderat };
   if (renders[page]) renders[page]();
 }
 function refreshPage() { showPage(state.page); }
@@ -3789,7 +3791,7 @@ async function doLogin(){
 
     // Navigation
     document.getElementById('nav-kassenbuch').style.display=isKasse?'':'none';
-    document.querySelectorAll('.nav-item:not(#nav-kassenbuch):not(#nav-probenplan):not(#nav-benutzer):not(#nav-gr), .nav-section:not(#nav-section-chor):not(#nav-section-gr)').forEach(el=>{
+    document.querySelectorAll('.nav-item:not(#nav-unterlagen):not(#nav-kassenbuch):not(#nav-probenplan):not(#nav-benutzer):not(#nav-gr), .nav-section:not(#nav-section-chor):not(#nav-section-gr)').forEach(el=>{
       el.style.display=isKasse?'none':'';
     });
     const isChor=match.gemeinde==='gospelchor';
@@ -3817,6 +3819,21 @@ async function doLogin(){
   }
 }
 
+// ─── HANDBUCH & FORMULARE: Unterlagen aus der GR-Ablage, die für alle freigegeben sind ───
+function sichererLink(l){return /^https?:\/\//i.test(String(l||'').trim())?dpEsc(String(l).trim()):'';}
+async function renderUnterlagen(){
+  const list=await sb('gr_dokumente','GET',null,`?gemeinde=eq.${state.gemeinde}&fuer_alle=is.true&select=id,titel,beschreibung,link&order=titel.asc`);
+  if(!list)return;
+  let html=`<div class="section-header"><h2>Handbuch &amp; Formulare</h2></div>`;
+  if(!list.length)html+=`<div class="empty-state"><div class="empty-icon">📂</div><p>Hier sind noch keine Unterlagen freigegeben.</p></div>`;
+  list.forEach(d=>{
+    const l=sichererLink(d.link);
+    html+=`<div class="card unterlage"><div style="flex:1 1 240px;min-width:0"><strong>📄 ${dpEsc(d.titel)}</strong>${d.beschreibung?`<div style="font-size:13px;color:var(--text2);margin-top:4px;white-space:pre-line">${dpEsc(d.beschreibung)}</div>`:''}</div>${l?`<a class="btn btn-primary" href="${l}" target="_blank" rel="noopener">Öffnen</a>`:''}</div>`;
+  });
+  if(isGemeinderat())html+=`<p style="font-size:12px;color:var(--text2);margin-top:12px">Diese Unterlagen sehen alle, die sich anmelden können. Freigeben und ändern: GR Bereich → Ablage → ✏️ → „Für alle Mitglieder sichtbar“.</p>`;
+  document.getElementById('content').innerHTML=html;
+}
+
 // ─── GR DOKUMENTE (Hilfsfunktionen – Anzeige läuft über renderGemeinderat) ────
 const GR_KATEGORIEN=['Protokolle','Berichte','Unterlagen'];
 
@@ -3833,11 +3850,13 @@ async function openGrDokModal(id=null) {
     <div class="form-row"><label>Beschreibung / Inhalt</label><textarea id="gd-beschr" style="min-height:100px">${v.beschreibung||''}</textarea></div>
     <div class="form-row"><label>Link (optional – URL zu Datei / Cloud)</label><input id="gd-link" type="url" value="${v.link||''}" placeholder="https://drive.google.com/..."></div>
     <div class="form-row"><label>Erstellt von</label><input id="gd-von" value="${v.erstellt_von||userName}"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0 12px;cursor:pointer"><input type="checkbox" id="gd-alle" ${v.fuer_alle?'checked':''} style="width:18px;height:18px"> Für alle Mitglieder sichtbar („Handbuch &amp; Formulare“)</label>
     <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Abbrechen</button><button class="btn btn-primary" style="background:#6C3483" onclick="saveGrDok(${id||'null'})">Speichern</button></div>`);
 }
 async function saveGrDok(id) {
-  const obj={gemeinde:state.gemeinde,kategorie:val('gd-kat'),datum:val('gd-datum')||null,titel:val('gd-titel'),beschreibung:val('gd-beschr'),link:val('gd-link'),erstellt_von:val('gd-von')};
+  const obj={gemeinde:state.gemeinde,kategorie:val('gd-kat'),datum:val('gd-datum')||null,titel:val('gd-titel'),beschreibung:val('gd-beschr'),link:val('gd-link'),erstellt_von:val('gd-von'),fuer_alle:!!document.getElementById('gd-alle')?.checked};
   if(!obj.titel){toast('Bitte Titel eingeben');return;}
+  if(obj.fuer_alle&&obj.kategorie!=='Unterlagen'&&!confirm(`Achtung: „${obj.titel}“ steht unter ${obj.kategorie}. Sollen das wirklich alle Mitglieder sehen?`))return;
   grDokKat2=obj.kategorie;
   let res=id?await sb('gr_dokumente','PATCH',obj,`?id=eq.${id}`):await sb('gr_dokumente','POST',obj);
   if(res!==null){closeModal();toast('Gespeichert ✓');renderGemeinderat('ablage');}
@@ -4010,7 +4029,7 @@ async function renderGemeinderat(tab) {
       list.forEach(d=>{
         html+=`<tr>
           <td style="white-space:nowrap;font-weight:600;color:var(--text2)">${d.datum||'–'}</td>
-          <td><strong>${d.titel}</strong>${d.link?`<br><a href="${d.link}" target="_blank" style="font-size:11px;color:#6C3483;text-decoration:none">🔗 Öffnen</a>`:''}</td>
+          <td><strong>${d.titel}</strong>${d.fuer_alle?' <span class="badge-role role-worship" style="white-space:nowrap">👥 für alle</span>':''}${d.link?`<br><a href="${d.link}" target="_blank" style="font-size:11px;color:#6C3483;text-decoration:none">🔗 Öffnen</a>`:''}</td>
           <td style="font-size:12px;color:var(--text2)">${d.beschreibung||'–'}</td>
           <td style="font-size:12px;color:var(--text2)">${d.erstellt_von||'–'}</td>
           <td style="white-space:nowrap">
