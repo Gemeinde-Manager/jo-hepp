@@ -631,7 +631,10 @@ function dpIsMine(d){
   const p=(d.person||'').trim().toLowerCase(),e=(d.eingetragen_von||'').trim().toLowerCase(),alt=ichFrueher();
   return p.includes(me)||e===me||alt.includes(p)||alt.includes(e);
 }
-function dpCanEdit(d){return isAdmin()||isGemeinderat()||dpIsMine(d);}
+// Verantwortliche: Admins und alle mit der Freigabe „bearbeiten“ (Seite Benutzer)
+function dpLeitung(){return isAdmin()||(!!authSession&&darf('dienstplan','bearbeiten'));}
+function abLeitung(){return isAdmin()||(!!authSession&&darf('ablauf','bearbeiten'));}
+function dpCanEdit(d){return dpLeitung()||isGemeinderat()||dpIsMine(d);}
 
 function dpAbsent(d){return (state.dienst.abw||[]).some(a=>abwMatch(a,d.person)&&a.von<=d.datum&&a.bis>=d.datum);}
 function dpChip(d,ro){
@@ -678,7 +681,7 @@ async function renderDienste(){
   const tml=(ds.nurMeine||ds.treffenAus)?[]:(ds.termine||[]);
 
   let html=`<div class="section-header no-print"><h2>Dienstplan</h2>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${isAdmin()?'<button class="btn btn-outline" onclick="openNeuTerminModal()">+ Termin</button>':''}<button class="btn btn-primary" onclick="openDienstModal()">+ Dienst eintragen</button></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${dpLeitung()?'<button class="btn btn-outline" onclick="openNeuTerminModal()">+ Termin</button>':''}<button class="btn btn-primary" onclick="openDienstModal()">+ Dienst eintragen</button></div></div>
   <div class="dp-toolbar no-print">
     <button class="btn btn-outline btn-sm" onclick="dpMonat(-1)">‹</button>
     <div class="dp-title">${DP_MONATE[m]} ${y}</div>
@@ -821,7 +824,7 @@ function tmChip(t){
     const l=[pick('Predigt')&&'Predigt '+pick('Predigt'),pick('Gottesdienstleitung')&&'Leitung '+pick('Gottesdienstleitung')].filter(Boolean).join(' · ');
     return `<div class="dp-chip tm gd" onclick="openGdModal('${t.datum}',event)" title="Gottesdienst – Team eintragen">⛪ ${dpEsc(t.titel)}${t.zeit?' '+dpEsc(t.zeit):''}<small>${l?dpEsc(l)+' · ':''}${bes}/${GD_ROLLEN.length} bestätigt${ang?' · '+ang+' angefragt':''}</small></div>`;
   }
-  return `<div class="dp-chip tm" ${isAdmin()?`onclick="openTerminModal(${t.id},event)"`:''} title="${dpEsc(t.titel)}${t.zeit?' · '+dpEsc(t.zeit)+' Uhr':''}${t.ort?' · '+dpEsc(t.ort):''}">🤝 ${dpEsc(t.titel)}<small>${t.zeit?dpEsc(t.zeit)+' Uhr':''}${t.ort?(t.zeit?' · ':'')+dpEsc(t.ort):''}</small></div>`;
+  return `<div class="dp-chip tm" ${dpLeitung()?`onclick="openTerminModal(${t.id},event)"`:''} title="${dpEsc(t.titel)}${t.zeit?' · '+dpEsc(t.zeit)+' Uhr':''}${t.ort?' · '+dpEsc(t.ort):''}">🤝 ${dpEsc(t.titel)}<small>${t.zeit?dpEsc(t.zeit)+' Uhr':''}${t.ort?(t.zeit?' · ':'')+dpEsc(t.ort):''}</small></div>`;
 }
 function openTerminModal(id,ev){
   if(ev)ev.stopPropagation();
@@ -952,7 +955,7 @@ function openGdModal(datum,ev){
     <datalist id="gd-namen">${(ds.namen||[]).map(n=>`<option value="${dpEsc(n)}">`).join('')}</datalist>
     ${rowsHtml}
     ${sonst.length?`<p style="font-size:12px;color:var(--text2)">Weitere Einträge: ${sonst.map(x=>dpEsc(x.dienst+': '+x.person)).join(', ')}</p>`:''}
-    <div class="modal-actions">${t&&isAdmin()?`<button class="btn btn-outline" onclick="openTerminModal(${t.id})">Termin ändern</button>`:''}${hasReq&&ds.hasStatus?`<button class="btn btn-outline" style="margin-right:auto" onclick="openAnfragenModal('${datum}')">📨 Anfragen senden</button>`:'<span style="margin-right:auto"></span>'}<button class="btn btn-outline" onclick="closeModal()">Abbrechen</button><button class="btn btn-primary" onclick="saveGd()">Speichern</button></div>`);
+    <div class="modal-actions">${t&&dpLeitung()?`<button class="btn btn-outline" onclick="openTerminModal(${t.id})">Termin ändern</button>`:''}${hasReq&&ds.hasStatus?`<button class="btn btn-outline" style="margin-right:auto" onclick="openAnfragenModal('${datum}')">📨 Anfragen senden</button>`:'<span style="margin-right:auto"></span>'}<button class="btn btn-outline" onclick="closeModal()">Abbrechen</button><button class="btn btn-primary" onclick="saveGd()">Speichern</button></div>`);
 }
 async function saveGd(){
   const g=state.dienst.gd;if(!g)return;
@@ -1770,17 +1773,17 @@ async function renderAblauf() {
     const reihe=abReihe(list.filter(x=>x.datum===datum)),items=reihe.map(x=>x.i);
     const total=reihe.reduce((s,x)=>s+x.d,0),von=abUhr(reihe[0].s),bis=abUhr(abEnde(reihe));
     let ende=null,stolper=false;
-    const naht=k=>{const x=reihe[k],l=ende==null?0:x.s-ende;ende=Math.max(ende==null?0:ende,x.s+x.d);if(!l||!isAdmin())return '';stolper=true;
+    const naht=k=>{const x=reihe[k],l=ende==null?0:x.s-ende;ende=Math.max(ende==null?0:ende,x.s+x.d);if(!l||!abLeitung())return '';stolper=true;
       return `<div class="ab-naht${l<0?' ab-ueber':''}">${l>0?`${l} Min frei`:`⚠️ überschneidet sich um ${-l} Min`}</div>`;};
     const dt=parseIso(datum),lbl=`${DP_TAGE[dt.getDay()]}, ${dpPad(dt.getDate())}.${dpPad(dt.getMonth()+1)}.${dt.getFullYear()}`;
     let h=`<details class="ab-acc card" ${offen?'open':''}><summary class="card-header ab-sum"><span class="ab-arrow">▸</span> 📅 ${lbl}${datum===today?' · <strong>heute</strong>':''} · <span style="font-weight:400;font-size:12px">${items.length} ${items.length===1?'Punkt':'Punkte'} · ${total} Min · ${von}–${bis}</span>${darfDrucken()?`<button class="btn btn-sm btn-outline" style="margin-left:auto" onclick="event.preventDefault();event.stopPropagation();exportAblauf('${datum}')">📤 Export</button>`:''}</summary><div class="ablauf-timeline">`;
     items.forEach((i,k)=>{
       h+=naht(k)+`<div class="ablauf-item"><div class="ablauf-time">${String(i.zeit||'').slice(0,5)}</div><div class="ablauf-dot"></div><div class="ablauf-content"><strong>${i.punkt}</strong><div class="ablauf-meta">${i.person||''}${i.notizen?' · '+i.notizen:''}</div></div><div class="ablauf-dauer">${i.dauer} Min</div>
-      ${isAdmin()?`<div style="margin-left:8px;display:flex;gap:4px"><button class="btn btn-sm btn-outline" onclick="openAblaufModal(${i.id})">✏️</button><button class="btn btn-sm btn-danger" onclick="deleteAblauf(${i.id})">🗑</button></div>`:''}</div>`;
+      ${abLeitung()?`<div style="margin-left:8px;display:flex;gap:4px"><button class="btn btn-sm btn-outline" onclick="openAblaufModal(${i.id})">✏️</button><button class="btn btn-sm btn-danger" onclick="deleteAblauf(${i.id})">🗑</button></div>`:''}</div>`;
     });
-    return h+`</div>${isAdmin()?`<div style="padding:10px 14px"><button class="btn btn-primary btn-sm" onclick="openAblaufModal(null,'${datum}')">+ Punkt zu diesem Termin</button>${stolper?` <button class="btn btn-outline btn-sm" onclick="abNeuRechnen('${datum}')">🕐 Zeiten neu berechnen</button>`:''}</div>`:''}</details>`;
+    return h+`</div>${abLeitung()?`<div style="padding:10px 14px"><button class="btn btn-primary btn-sm" onclick="openAblaufModal(null,'${datum}')">+ Punkt zu diesem Termin</button>${stolper?` <button class="btn btn-outline btn-sm" onclick="abNeuRechnen('${datum}')">🕐 Zeiten neu berechnen</button>`:''}</div>`:''}</details>`;
   };
-  let html=`<div class="section-header"><h2>Gottesdienst-Ablaufplan</h2>${isAdmin()?`<button class="btn btn-primary" onclick="openAblaufModal(null,'${kommend[0]||''}')">+ Punkt hinzufügen</button>`:''}</div>`;
+  let html=`<div class="section-header"><h2>Gottesdienst-Ablaufplan</h2>${abLeitung()?`<button class="btn btn-primary" onclick="neuerAblauf()">+ Neuer Ablauf</button>`:''}</div>`;
   if(!dates.length)html+=`<div class="empty-state"><div class="empty-icon">📋</div><p>Noch kein Ablauf</p></div>`;
   if(dates.length&&!kommend.length)html+=`<div class="empty-state" style="padding:16px"><p>Für kommende Termine ist noch kein Ablauf geplant.</p></div>`;
   kommend.forEach(d=>{html+=card(d,true);});
@@ -1866,13 +1869,20 @@ function abStelleFuellen(){
   sel.innerHTML=(r.length?`<option value="${abUhr(abEnde(r))}">Am Ende</option><option value="${abUhr(r[0].s)}">Ganz am Anfang</option>`+r.slice(0,-1).map(x=>`<option value="${abUhr(x.s+x.d)}">Nach ${abUhr(x.s)} ${dpEsc(x.i.punkt)}</option>`).join(''):'<option value="10:00">Erster Punkt</option>')+'<option value="">Eigene Uhrzeit</option>';
   document.getElementById('ab-zeit').value=ablaufNextZeit(datum);
 }
-async function openAblaufModal(id=null,datum=null) {
+// Neuer Ablaufplan: schlägt den nächsten Sonntag vor, für den es noch keinen Ablauf gibt
+function neuerAblauf(){
+  const belegt=new Set((state.ablaufList||[]).map(x=>x.datum)),d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+((7-d.getDay())%7));
+  while(belegt.has(isoDate(d)))d.setDate(d.getDate()+7);
+  openAblaufModal(null,isoDate(d),true);
+}
+async function openAblaufModal(id=null,datum=null,neu=false) {
   if(!id&&!state.ablaufList)state.ablaufList=[];
   let v={datum:datum||isoDate(new Date()),zeit:ablaufNextZeit(datum||isoDate(new Date())),punkt:'',person:'',dauer:'5',notizen:''};
   if(id){const r=await sb('ablauf','GET',null,`?id=eq.${id}`);if(r&&r[0])v=r[0];else return;}
   const dt=v.datum?parseIso(v.datum):null,lbl=dt?`${DP_TAGE[dt.getDay()]}, ${dpPad(dt.getDate())}.${dpPad(dt.getMonth()+1)}.${dt.getFullYear()}`:'';
-  showModal(`<h3>${id?'Punkt bearbeiten':'Neuer Ablauf-Punkt'}${(!id&&datum)?` <span style="font-weight:400;font-size:13px;color:var(--text2)">· ${lbl}</span>`:''}</h3>
-    <div class="form-row"><label>Datum</label><input id="ab-datum" type="date" value="${v.datum||''}" onchange="abStelleFuellen()"></div>
+  showModal(`<h3>${id?'Punkt bearbeiten':neu?'Neuer Ablauf':'Neuer Ablauf-Punkt'}${(!id&&datum&&!neu)?` <span style="font-weight:400;font-size:13px;color:var(--text2)">· ${lbl}</span>`:''}</h3>
+    ${neu?'<p style="font-size:13px;color:var(--text2);margin-bottom:10px">Wähle zuerst das Datum. Dann trag den ersten Punkt ein, zum Beispiel die Begrüßung.</p>':''}
+    <div class="form-row"><label>${neu?'Für welches Datum?':'Datum'}</label><input id="ab-datum" type="date" value="${v.datum||''}" onchange="abStelleFuellen()"></div>
     ${id?'':`<div class="form-row"><label>Stelle im Ablauf</label><select id="ab-stelle" onchange="if(this.value)document.getElementById('ab-zeit').value=this.value"></select></div>`}
     <div class="form-row"><label>Uhrzeit (Beginn)</label><input id="ab-zeit" type="time" value="${String(v.zeit||'').slice(0,5)}" oninput="const s=document.getElementById('ab-stelle');if(s)s.value=''"></div>
     <div class="form-row"><label>Programmpunkt</label><input id="ab-punkt" value="${dpEsc(v.punkt)}"></div>
