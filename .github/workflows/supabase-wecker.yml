@@ -27,11 +27,14 @@ jobs:
           URL=$(grep -oE "SUPABASE_URL = '[^']+'" index.html | cut -d"'" -f2)
           KEY=$(grep -oE "SUPABASE_KEY = '[^']+'" index.html | cut -d"'" -f2)
           for TABLE in gruppen mitglieder; do
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 \
+            rm -f antwort.txt
+            CODE=$(curl -s -o antwort.txt -w "%{http_code}" --max-time 30 \
               "$URL/rest/v1/$TABLE?select=*&limit=1" \
               -H "apikey: $KEY" -H "Authorization: Bearer $KEY") || CODE="000 (Server nicht erreichbar)"
             echo "Tabelle $TABLE antwortet mit $CODE"
-            if [ "$CODE" != "200" ] && [ "$CODE" != "206" ]; then
+            # Ohne Login sind die Tabellen gesperrt: Die Datenbank antwortet dann mit 42501.
+            # Das ist richtig so und zeigt, dass sie wach ist.
+            if [ "$CODE" != "200" ] && [ "$CODE" != "206" ] && ! grep -q '"42501"' antwort.txt 2>/dev/null; then
               echo "::error::Supabase antwortet nicht (Code $CODE). Projekt im Dashboard reaktivieren: https://supabase.com/dashboard/project/qvzwxtkqhatsqwbeoekc"
               exit 1
             fi
