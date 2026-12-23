@@ -1,3 +1,3 @@
-Freigabe von Jo am 23.12.2026, 15:37 Uhr
-Fassung: Datenschutz-Formular berichtigt (vertreten durch den Vorstand)
-Prüfsumme: b17ed605456cbf64e8576ff284f5bf5a7887d64732be3bfcc6d852be6fdb3081
+Freigabe von Jo am 23.12.2026, 22:12 Uhr
+Fassung: Verantwortliche können Ablaufplan und Dienstplan anlegen und ändern
+Prüfsumme: 5b07c540cb7eb5542bda4893d9ab7a0ec5e2f83207c5b6b5192d8e4adf7efea9
