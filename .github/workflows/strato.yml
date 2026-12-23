@@ -1,0 +1,63 @@
+# Stellt den Gemeinde-Manager bei STRATO online.
+# Läuft nur, wenn .github/veroeffentlichen.txt geändert wird (die Freigabe) oder per Knopfdruck.
+# Die Zugangsdaten stehen als Geheimnisse bei GitHub: STRATO_SERVER, STRATO_BENUTZER, STRATO_PASSWORT
+
+name: Online stellen (STRATO)
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/veroeffentlichen.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: strato
+
+jobs:
+  hochladen:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BEREIT: ${{ secrets.STRATO_SERVER != '' && secrets.STRATO_BENUTZER != '' && secrets.STRATO_PASSWORT != '' }}
+    steps:
+      - name: Zugangsdaten vorhanden?
+        if: env.BEREIT != 'true'
+        run: |
+          echo "::error::Es fehlen noch Zugangsdaten: STRATO_SERVER, STRATO_BENUTZER und STRATO_PASSWORT unter Settings > Secrets and variables > Actions anlegen."
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Werkzeug holen
+        run: python3 -m pip install --quiet --break-system-packages paramiko==5.1.0
+
+      - name: Hochladen und prüfen
+        env:
+          STRATO_SERVER: ${{ secrets.STRATO_SERVER }}
+          STRATO_BENUTZER: ${{ secrets.STRATO_BENUTZER }}
+          STRATO_PASSWORT: ${{ secrets.STRATO_PASSWORT }}
+        run: python3 .github/skripte/strato.py
+
+      - name: Bisherige Fassung aufheben
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vorherige-fassung
+          path: sicherung/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Server-Schlüssel merken
+        run: |
+          git add .github/strato-hostkey
+          if ! git diff --cached --quiet; then
+            git config user.name "Gemeinde-Manager"
+            git config user.email "actions@users.noreply.github.com"
+            git commit -m "STRATO-Server-Schlüssel gemerkt"
+            git pull --rebase --quiet
+            git push
+          fi
